@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Building2, Search, CheckCircle, Navigation, ShieldCheck, MapPin, 
   RefreshCw, Phone, MessageCircle, FileText, User, AlertCircle, 
-  Clock, Check, Filter, ChevronRight, Eye, X
+  Clock, Check, Filter, ChevronRight, Eye, X, Calendar, ChevronDown
 } from 'lucide-react';
 import { leadAPI } from '../api/lead';
 import { branchAPI } from '../api/branch';
@@ -20,6 +20,11 @@ export default function AssignedBranchLeads() {
   // Sales Person Filter State
   const [salesPersonsList, setSalesPersonsList] = useState([]);
   const [selectedSalesPerson, setSelectedSalesPerson] = useState('');
+
+  // Date Filter State
+  const [datePreset, setDatePreset] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7' | 'thisMonth' | 'custom'
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
 
   // Branch Handover Modal State
   const [activeBranchLead, setActiveBranchLead] = useState(null);
@@ -45,11 +50,80 @@ export default function AssignedBranchLeads() {
   // Full Remarks Viewer Modal State
   const [viewAllRemarksLead, setViewAllRemarksLead] = useState(null);
 
+  const formatDateForInput = (date) => {
+    const d = new Date(date);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const handleDatePresetChange = (preset) => {
+    setDatePreset(preset);
+    const now = new Date();
+    if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'today') {
+      const todayStr = formatDateForInput(now);
+      setStartDate(todayStr);
+      setEndDate(todayStr);
+    } else if (preset === 'yesterday') {
+      const y = new Date();
+      y.setDate(y.getDate() - 1);
+      const yStr = formatDateForInput(y);
+      setStartDate(yStr);
+      setEndDate(yStr);
+    } else if (preset === 'last7') {
+      const d7 = new Date();
+      d7.setDate(d7.getDate() - 6);
+      setStartDate(formatDateForInput(d7));
+      setEndDate(formatDateForInput(now));
+    } else if (preset === 'thisMonth') {
+      const mStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      setStartDate(formatDateForInput(mStart));
+      setEndDate(formatDateForInput(now));
+    } else if (preset === 'custom') {
+      if (!startDate) setStartDate(formatDateForInput(now));
+      if (!endDate) setEndDate(formatDateForInput(now));
+    }
+  };
+
+  const handleClearDateFilter = () => {
+    setDatePreset('all');
+    setStartDate('');
+    setEndDate('');
+  };
+
+  const handleResetAllFilters = () => {
+    setSelectedSalesPerson('');
+    handleClearDateFilter();
+    setSearch('');
+    setStatusFilter('all');
+  };
+
+  const getDateFilterLabel = () => {
+    if (datePreset === 'today') return `Today (${startDate})`;
+    if (datePreset === 'yesterday') return `Yesterday (${startDate})`;
+    if (datePreset === 'last7') return 'Last 7 Days';
+    if (datePreset === 'thisMonth') return 'This Month';
+    if (startDate && endDate) {
+      if (startDate === endDate) return startDate;
+      return `${startDate} to ${endDate}`;
+    }
+    if (startDate) return `From ${startDate}`;
+    if (endDate) return `Until ${endDate}`;
+    return 'All Dates';
+  };
+
   useEffect(() => {
-    fetchAssignedLeads();
     fetchAllBranches();
     fetchAllSalesPersons();
-  }, [search]);
+  }, []);
+
+  useEffect(() => {
+    fetchAssignedLeads();
+  }, [search, startDate, endDate]);
 
   const fetchAllBranches = async () => {
     try {
@@ -75,7 +149,10 @@ export default function AssignedBranchLeads() {
   const fetchAssignedLeads = async () => {
     try {
       setLoading(true);
-      const res = await leadAPI.getAllLeads({ search, limit: 150 });
+      const params = { search, limit: 300 };
+      if (startDate) params.startDate = startDate;
+      if (endDate) params.endDate = endDate;
+      const res = await leadAPI.getAllLeads(params);
       const allLeads = res.data?.leads || res.leads || (Array.isArray(res.data) ? res.data : []);
       setLeads(Array.isArray(allLeads) ? allLeads : []);
     } catch {
@@ -281,7 +358,7 @@ export default function AssignedBranchLeads() {
     }
   };
 
-  // Filter leads based on selected tab, search text, and sales person
+  // Filter leads based on selected tab, search text, sales person, and date range
   const filteredLeads = leads.filter((l) => {
     // 1. Sales Person Filter
     if (selectedSalesPerson) {
@@ -292,7 +369,24 @@ export default function AssignedBranchLeads() {
       }
     }
 
-    // 2. Status Filter
+    // 2. Date Filter (createdAt)
+    if (startDate || endDate) {
+      const leadDate = new Date(l.createdAt);
+      if (!isNaN(leadDate.getTime())) {
+        if (startDate) {
+          const s = new Date(startDate);
+          s.setHours(0, 0, 0, 0);
+          if (leadDate < s) return false;
+        }
+        if (endDate) {
+          const e = new Date(endDate);
+          e.setHours(23, 59, 59, 999);
+          if (leadDate > e) return false;
+        }
+      }
+    }
+
+    // 3. Status Filter
     if (statusFilter === 'assigned') {
       return l.status === 'assigned_to_branch' || l.assignedBranch;
     }
@@ -330,9 +424,9 @@ export default function AssignedBranchLeads() {
       {/* Filter Tabs, Search Bar & Sales Person Filter */}
       <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm space-y-3">
         <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          {/* Search bar & Sales person filter in one flexible row */}
-          <div className="flex flex-col sm:flex-row gap-2.5 flex-1 items-stretch">
-            <div className="relative flex-1">
+          {/* Search bar, Sales person filter & Date filter in one flexible row */}
+          <div className="flex flex-col sm:flex-row gap-2.5 flex-1 items-stretch flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -350,8 +444,27 @@ export default function AssignedBranchLeads() {
               onChange={setSelectedSalesPerson}
               placeholder="Search sales person..."
               defaultLabel="All Sales Persons"
-              className="w-full sm:w-64"
+              className="w-full sm:w-60 shrink-0"
             />
+
+            {/* Date Preset Selector */}
+            <div className="relative w-full sm:w-44 shrink-0">
+              <Calendar className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={datePreset}
+                onChange={(e) => handleDatePresetChange(e.target.value)}
+                className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer appearance-none shadow-2xs"
+                title="Filter leads by date"
+              >
+                <option value="all">📅 All Dates</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="last7">Last 7 Days</option>
+                <option value="thisMonth">This Month</option>
+                <option value="custom">Custom Range...</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
 
           {/* Status Tabs */}
@@ -389,23 +502,86 @@ export default function AssignedBranchLeads() {
           </div>
         </div>
 
-        {/* Active Filter Indicator Badge */}
-        {selectedSalesPerson && (
-          <div className="flex items-center gap-2 pt-1 text-xs text-slate-600 font-medium animate-in fade-in">
-            <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Filter:</span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-900 font-bold text-xs border border-emerald-200 shadow-xs">
-              <User className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{salesPersonOptions.find(o => o.value === selectedSalesPerson)?.label || 'Sales Person'}</span>
+        {/* Custom Date Range Picker Inputs */}
+        {datePreset === 'custom' && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 pb-1 border-t border-slate-100 animate-in fade-in">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              Custom Range:
+            </span>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                <span className="text-[11px] font-bold text-slate-500">From:</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="text-xs bg-transparent border-none p-0 text-slate-800 font-semibold focus:outline-none cursor-pointer"
+                />
+              </div>
+              <span className="text-xs text-slate-400 font-bold">to</span>
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+                <span className="text-[11px] font-bold text-slate-500">To:</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="text-xs bg-transparent border-none p-0 text-slate-800 font-semibold focus:outline-none cursor-pointer"
+                />
+              </div>
+            </div>
+            {(startDate || endDate) && (
               <button
                 type="button"
-                onClick={() => setSelectedSalesPerson('')}
-                className="hover:bg-emerald-200 p-0.5 rounded-full transition ml-0.5 cursor-pointer"
-                title="Clear filter"
+                onClick={handleClearDateFilter}
+                className="px-2.5 py-1 text-xs font-bold text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer flex items-center gap-1"
               >
-                <X className="w-3 h-3 text-emerald-700" />
+                <X className="w-3.5 h-3.5" /> Clear Date
               </button>
-            </span>
-            <span className="text-slate-400 text-xs font-semibold">
+            )}
+          </div>
+        )}
+
+        {/* Active Filter Indicators */}
+        {(selectedSalesPerson || datePreset !== 'all' || startDate || endDate) && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-600 font-medium animate-in fade-in">
+            <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Active Filters:</span>
+            {selectedSalesPerson && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-900 font-bold text-xs border border-emerald-200 shadow-xs">
+                <User className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{salesPersonOptions.find(o => o.value === selectedSalesPerson)?.label || 'Sales Person'}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSalesPerson('')}
+                  className="hover:bg-emerald-200 p-0.5 rounded-full transition ml-0.5 cursor-pointer"
+                  title="Clear sales person filter"
+                >
+                  <X className="w-3 h-3 text-emerald-700" />
+                </button>
+              </span>
+            )}
+            {(datePreset !== 'all' || startDate || endDate) && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-900 font-bold text-xs border border-blue-200 shadow-xs">
+                <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                <span>{getDateFilterLabel()}</span>
+                <button
+                  type="button"
+                  onClick={handleClearDateFilter}
+                  className="hover:bg-blue-200 p-0.5 rounded-full transition ml-0.5 cursor-pointer"
+                  title="Clear date filter"
+                >
+                  <X className="w-3 h-3 text-blue-700" />
+                </button>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleResetAllFilters}
+              className="text-[11px] text-slate-500 hover:text-slate-900 underline font-semibold ml-1 cursor-pointer"
+            >
+              Reset All
+            </button>
+            <span className="text-slate-400 text-xs font-semibold ml-auto">
               ({filteredLeads.length} leads matching)
             </span>
           </div>
@@ -463,6 +639,12 @@ export default function AssignedBranchLeads() {
                             </>
                           )}
                         </div>
+                        {l.createdAt && (
+                          <div className="text-[10px] text-slate-400 font-medium mt-1 flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            <span>{new Date(l.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="flex items-center gap-1 font-bold text-emerald-700">
