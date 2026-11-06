@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { leadAPI } from '../api/lead';
+import { branchAPI } from '../api/branch';
+import { INDIAN_STATES } from '../constants/indianStates';
 
 export default function LeadScreeningQueue() {
   const [leads, setLeads] = useState([]);
@@ -33,10 +35,23 @@ export default function LeadScreeningQueue() {
   const [selectedBranchUserId, setSelectedBranchUserId] = useState('');
   const [branchSalesPersons, setBranchSalesPersons] = useState([]);
   const [submittingHandover, setSubmittingHandover] = useState(false);
+  const [allBranchesList, setAllBranchesList] = useState([]);
+  const [manualBranchSelect, setManualBranchSelect] = useState(false);
 
   useEffect(() => {
     fetchQueue();
+    fetchAllBranches();
   }, [search, sourceFilter]);
+
+  const fetchAllBranches = async () => {
+    try {
+      const res = await branchAPI.getBranches();
+      const list = res?.data?.branches || res?.branches || (Array.isArray(res?.data) ? res.data : []);
+      setAllBranchesList(Array.isArray(list) ? list : []);
+    } catch {
+      setAllBranchesList([]);
+    }
+  };
 
   const fetchQueue = async () => {
     try {
@@ -86,7 +101,26 @@ export default function LeadScreeningQueue() {
     setHandoverRemark('');
     setSelectedBranchId('');
     setSelectedBranchUserId('');
+    setBranchSalesPersons([]);
+    setManualBranchSelect(false);
+    if (allBranchesList.length === 0) {
+      fetchAllBranches();
+    }
     await fetchBranchSuggestions(lead._id, lead.pinCode || '', lead.city || '', lead.state || '');
+  };
+
+  const handleBranchSelect = (bId) => {
+    setSelectedBranchId(bId);
+    let matchedBranch = null;
+    const fromSuggs = branchSuggestions.find((s) => s.branch?._id === bId);
+    if (fromSuggs) {
+      matchedBranch = fromSuggs.branch;
+    } else {
+      matchedBranch = allBranchesList.find((b) => b._id === bId);
+    }
+    const persons = matchedBranch?.assignedUsers || [];
+    setBranchSalesPersons(persons);
+    setSelectedBranchUserId(persons.length > 0 ? persons[0]._id : '');
   };
 
   const fetchBranchSuggestions = async (leadId, pin, cty, st) => {
@@ -101,6 +135,10 @@ export default function LeadScreeningQueue() {
         const persons = firstBranch.assignedUsers || [];
         setBranchSalesPersons(persons);
         setSelectedBranchUserId(persons.length > 0 ? persons[0]._id : '');
+      } else {
+        setSelectedBranchId('');
+        setBranchSalesPersons([]);
+        setSelectedBranchUserId('');
       }
     } catch (err) {
       toast.error('Failed to fetch nearest branch suggestions.');
@@ -364,49 +402,98 @@ export default function LeadScreeningQueue() {
             </h2>
 
             <form onSubmit={handleConfirmHandover} className="mt-4 space-y-4">
-              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">PIN Code</label>
-                  <input
-                    type="text"
-                    value={pinCode}
-                    onChange={(e) => setPinCode(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold"
-                  />
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">PIN Code</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 226001"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">City</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Lucknow"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">State</label>
+                    <select
+                      value={state}
+                      onChange={(e) => {
+                        const newSt = e.target.value;
+                        setState(newSt);
+                        if (activeBranchLead) {
+                          fetchBranchSuggestions(activeBranchLead._id, pinCode, city, newSt);
+                        }
+                      }}
+                      className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                    >
+                      <option value="">Select State</option>
+                      {state && !INDIAN_STATES.includes(state) && (
+                        <option value={state}>{state}</option>
+                      )}
+                      {INDIAN_STATES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">City</label>
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">State</label>
-                  <input
-                    type="text"
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold"
-                  />
+                <div className="flex justify-end mt-2">
+                  <button
+                    type="button"
+                    onClick={() => fetchBranchSuggestions(activeBranchLead._id, pinCode, city, state)}
+                    className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingSuggestions ? 'animate-spin' : ''}`} />
+                    Check Nearest Branch
+                  </button>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Select Target Branch</label>
-                {branchSuggestions.length > 0 ? (
-                  <div className="space-y-2">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700">Select Target Branch</label>
+                  {allBranchesList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setManualBranchSelect(!manualBranchSelect)}
+                      className="text-[11px] font-bold text-emerald-600 hover:underline cursor-pointer"
+                    >
+                      {manualBranchSelect ? 'Show Suggested Branches' : 'Choose from all branches'}
+                    </button>
+                  )}
+                </div>
+
+                {manualBranchSelect ? (
+                  <select
+                    value={selectedBranchId}
+                    onChange={(e) => handleBranchSelect(e.target.value)}
+                    className="w-full border border-slate-300 rounded-2xl p-2.5 text-xs font-bold focus:ring-2 focus:ring-emerald-500 bg-white"
+                  >
+                    <option value="">-- Select Target Branch --</option>
+                    {allBranchesList.map((b) => (
+                      <option key={b._id} value={b._id}>
+                        {b.name} ({b.city || b.state || 'Branch'})
+                      </option>
+                    ))}
+                  </select>
+                ) : branchSuggestions.length > 0 ? (
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                     {branchSuggestions.map((sugg) => (
                       <div
                         key={sugg.branch._id}
-                        onClick={() => {
-                          setSelectedBranchId(sugg.branch._id);
-                          const persons = sugg.branch.assignedUsers || [];
-                          setBranchSalesPersons(persons);
-                          setSelectedBranchUserId(persons.length > 0 ? persons[0]._id : '');
-                        }}
+                        onClick={() => handleBranchSelect(sugg.branch._id)}
                         className={`p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                           selectedBranchId === sugg.branch._id
                             ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500'
@@ -429,13 +516,24 @@ export default function LeadScreeningQueue() {
                           type="radio"
                           name="branch"
                           checked={selectedBranchId === sugg.branch._id}
-                          onChange={() => {}}
+                          onChange={() => handleBranchSelect(sugg.branch._id)}
                         />
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="p-4 text-center text-xs text-slate-500">No active branch suggested.</div>
+                  <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+                    <p className="font-semibold text-slate-600 mb-2">No active branch suggested for this location.</p>
+                    {allBranchesList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setManualBranchSelect(true)}
+                        className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition"
+                      >
+                        Choose Branch Manually
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

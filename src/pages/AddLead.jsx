@@ -3,6 +3,7 @@ import { UserPlus, Phone, Mail, MapPin, Send, X } from 'lucide-react';
 import { leadAPI } from '../api/lead';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import { INDIAN_STATES } from '../constants/indianStates';
 
 const SOURCES = ['WhatsApp', 'Website', 'Direct', 'IndiaMART', 'Reference', 'Facebook', 'Other'];
 const PRIORITIES = ['high', 'medium', 'low'];
@@ -194,13 +195,21 @@ export default function AddLead() {
               placeholder="City"
               className="px-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
             />
-            <input
-              type="text"
+            <select
               value={form.state}
               onChange={(e) => set('state', e.target.value)}
-              placeholder="State"
-              className="px-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
-            />
+              className="px-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white text-slate-800 cursor-pointer"
+            >
+              <option value="">Select State</option>
+              {form.state && !INDIAN_STATES.includes(form.state) && (
+                <option value={form.state}>{form.state}</option>
+              )}
+              {INDIAN_STATES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               value={form.pinCode}

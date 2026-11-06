@@ -9,6 +9,7 @@ import { branchAPI } from '../api/branch';
 import { toast } from 'sonner';
 import axiosInstance from '../api/axiosInstance';
 import SearchableSelect from '../components/SearchableSelect';
+import { INDIAN_STATES } from '../constants/indianStates';
 
 export default function AssignedBranchLeads() {
   const [leads, setLeads] = useState([]);
@@ -817,13 +818,27 @@ export default function AssignedBranchLeads() {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 mb-0.5">State</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Uttar Pradesh"
+                    <select
                       value={state}
-                      onChange={(e) => setState(e.target.value)}
-                      className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
-                    />
+                      onChange={(e) => {
+                        const newSt = e.target.value;
+                        setState(newSt);
+                        if (activeBranchLead) {
+                          fetchBranchSuggestions(activeBranchLead._id, pinCode, city, newSt);
+                        }
+                      }}
+                      className="w-full border border-slate-300 rounded-xl p-2 text-xs font-bold focus:ring-2 focus:ring-emerald-500 bg-white text-slate-800 cursor-pointer"
+                    >
+                      <option value="">Select State</option>
+                      {state && !INDIAN_STATES.includes(state) && (
+                        <option value={state}>{state}</option>
+                      )}
+                      {INDIAN_STATES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
                 <div className="flex justify-end mt-1.5">
