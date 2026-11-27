@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { PhoneCall, MessageCircle, Search, RefreshCw, AlertCircle, Clock, FileText } from 'lucide-react';
+import { PhoneCall, MessageCircle, Search, RefreshCw, AlertCircle, Clock, FileText, Edit2, Check, X, User } from 'lucide-react';
 import { leadAPI } from '../api/lead';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
@@ -23,10 +23,16 @@ export default function MyLeads() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [activeLead, setActiveLead] = useState(null);
+  const [leadName, setLeadName] = useState('');
   const [remarkNote, setRemarkNote] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
   const [newStatus, setNewStatus] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Inline edit state
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => { fetchMyLeads(); }, [search, statusFilter]);
 
@@ -46,8 +52,42 @@ export default function MyLeads() {
     }
   };
 
+  const handleStartEditName = (lead) => {
+    setEditingLeadId(lead._id);
+    const existingName = lead.name && lead.name !== lead.phone ? lead.name : '';
+    setEditingName(existingName);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingLeadId(null);
+    setEditingName('');
+  };
+
+  const handleSaveInlineName = async (leadId) => {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      toast.error('Please enter a customer name');
+      return;
+    }
+    try {
+      setSavingName(true);
+      await leadAPI.updateLead(leadId, { name: trimmed });
+      toast.success('Customer name updated successfully!');
+      setLeads((prev) =>
+        prev.map((l) => (l._id === leadId ? { ...l, name: trimmed } : l))
+      );
+      setEditingLeadId(null);
+      setEditingName('');
+    } catch (err) {
+      toast.error('Failed to update name: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const openRemarkModal = (lead) => {
     setActiveLead(lead);
+    setLeadName(lead.name && lead.name !== lead.phone ? lead.name : '');
     setRemarkNote('');
     setFollowUpDate('');
     setNewStatus(lead.status);
@@ -58,11 +98,19 @@ export default function MyLeads() {
     if (!remarkNote.trim()) { toast.error('Remark note required.'); return; }
     try {
       setSubmitting(true);
+      const trimmedName = leadName.trim();
       await axiosInstance.post(`/leads/${activeLead._id}/remarks`, {
         note: remarkNote,
         followUpDate: followUpDate || null,
         status: newStatus || undefined,
       });
+      if (trimmedName && trimmedName !== activeLead.name) {
+        try {
+          await leadAPI.updateLead(activeLead._id, { name: trimmedName });
+        } catch {
+          // ignore
+        }
+      }
       toast.success('Remark saved!');
       setActiveLead(null);
       fetchMyLeads();
@@ -148,7 +196,63 @@ export default function MyLeads() {
                   return (
                     <tr key={lead._id} className="hover:bg-amber-50/30 transition">
                       <td className="py-3.5 px-4">
-                        <div className="font-extrabold text-slate-900">{lead.name || 'Unnamed'}</div>
+                        {editingLeadId === lead._id ? (
+                          <div className="flex items-center gap-1.5 mb-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              placeholder="Enter customer name..."
+                              className="px-2.5 py-1 text-xs font-bold border-2 border-amber-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white text-slate-900 shadow-sm w-36 sm:w-44"
+                              autoFocus
+                              disabled={savingName}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveInlineName(lead._id);
+                                } else if (e.key === 'Escape') {
+                                  handleCancelEditName();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveInlineName(lead._id)}
+                              disabled={savingName}
+                              className="p-1.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition shadow-sm disabled:opacity-50 cursor-pointer"
+                              title="Save Name"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditName}
+                              disabled={savingName}
+                              className="p-1.5 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 group">
+                            <div className="font-extrabold text-slate-900">
+                              {lead.name && lead.name !== lead.phone ? (
+                                lead.name
+                              ) : (
+                                <span className="text-slate-400 italic font-medium">Unnamed</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditName(lead)}
+                              className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition cursor-pointer"
+                              title="Add / Edit Customer Name"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 mt-1">
                           <span className="text-slate-500">{lead.phone}</span>
                           <a href={`tel:${lead.phone}`} className="p-1 text-blue-600 hover:bg-blue-50 rounded-lg">
@@ -203,6 +307,20 @@ export default function MyLeads() {
               Add Remark — {activeLead.name || activeLead.phone}
             </h2>
             <form onSubmit={handleSaveRemark} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Customer / Lead Name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Enter customer name..."
+                    value={leadName}
+                    onChange={(e) => setLeadName(e.target.value)}
+                    className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Update Status</label>
                 <select

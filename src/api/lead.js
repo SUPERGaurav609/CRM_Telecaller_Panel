@@ -41,6 +41,10 @@ export const leadAPI = {
     const response = await axiosInstance.post(`/leads/${id}/remarks`, data);
     return response.data;
   },
+  updateLead: async (id, data) => {
+    const response = await axiosInstance.put(`/leads/${id}`, data);
+    return response.data;
+  },
   getTelecallerPerformance: async (params = {}) => {
     const response = await axiosInstance.get('/dashboard/telecaller-performance', { params });
     return response.data;

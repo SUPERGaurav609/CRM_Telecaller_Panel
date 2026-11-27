@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Clock, Phone, AlertCircle, Calendar, CheckCircle2, RefreshCw, 
-  MessageCircle, Edit3, X, History, User, Tag, Send, Check,
+  MessageCircle, Edit3, Edit2, X, History, User, Tag, Send, Check,
   Building2, MapPin, Search, ArrowRight
 } from 'lucide-react';
 import { leadAPI } from '../api/lead';
@@ -42,6 +42,7 @@ export default function FollowUpReminders() {
 
   // Remark Modal State
   const [activeRemarkLead, setActiveRemarkLead] = useState(null);
+  const [remarkLeadName, setRemarkLeadName] = useState('');
   const [remarkStatus, setRemarkStatus] = useState('callback');
   const [remarkNote, setRemarkNote] = useState('');
   const [nextFollowUpDate, setNextFollowUpDate] = useState('');
@@ -49,6 +50,7 @@ export default function FollowUpReminders() {
 
   // Handover to Branch Modal State
   const [activeBranchLead, setActiveBranchLead] = useState(null);
+  const [handoverLeadName, setHandoverLeadName] = useState('');
   const [branchSuggestions, setBranchSuggestions] = useState([]);
   const [allBranchesList, setAllBranchesList] = useState([]);
   const [selectedBranchId, setSelectedBranchId] = useState('');
@@ -61,6 +63,11 @@ export default function FollowUpReminders() {
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [submittingHandover, setSubmittingHandover] = useState(false);
   const [manualBranchSelect, setManualBranchSelect] = useState(false);
+
+  // Inline Name Edit State
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
     fetchReminders();
@@ -117,8 +124,43 @@ export default function FollowUpReminders() {
     }
   };
 
+  const handleStartEditName = (lead) => {
+    setEditingLeadId(lead._id);
+    const existingName = lead.name && lead.name !== lead.phone ? lead.name : '';
+    setEditingName(existingName);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingLeadId(null);
+    setEditingName('');
+  };
+
+  const handleSaveInlineName = async (leadId) => {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      toast.error('Please enter a customer name');
+      return;
+    }
+    try {
+      setSavingName(true);
+      await leadAPI.updateLead(leadId, { name: trimmed });
+      toast.success('Customer name updated successfully!');
+      const updateList = (prev) => prev.map((l) => (l._id === leadId ? { ...l, name: trimmed } : l));
+      setTodayReminders(updateList);
+      setMissedReminders(updateList);
+      setAssignedReminders(updateList);
+      setEditingLeadId(null);
+      setEditingName('');
+    } catch (err) {
+      toast.error('Failed to update name: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const openRemarkModal = (lead) => {
     setActiveRemarkLead(lead);
+    setRemarkLeadName(lead.name && lead.name !== lead.phone ? lead.name : '');
     setRemarkStatus(lead.status || 'callback');
     setRemarkNote('');
     
@@ -141,11 +183,20 @@ export default function FollowUpReminders() {
 
     try {
       setSubmittingRemark(true);
+      const trimmedName = remarkLeadName.trim();
       await leadAPI.logCall(activeRemarkLead._id, {
         callStatus: remarkStatus,
         note: remarkNote.trim(),
         followUpDate: nextFollowUpDate ? new Date(nextFollowUpDate).toISOString() : null,
+        name: trimmedName || undefined,
       });
+      if (trimmedName && trimmedName !== activeRemarkLead.name) {
+        try {
+          await leadAPI.updateLead(activeRemarkLead._id, { name: trimmedName });
+        } catch {
+          // Handled by logCall
+        }
+      }
 
       toast.success('Remark and follow-up updated successfully!');
       setActiveRemarkLead(null);
@@ -160,6 +211,7 @@ export default function FollowUpReminders() {
   // Branch Handover Modal Logic
   const handleOpenBranchModal = async (lead) => {
     setActiveBranchLead(lead);
+    setHandoverLeadName(lead.name && lead.name !== lead.phone ? lead.name : '');
     setPinCode(lead.pinCode || '');
     setCity(lead.city || '');
     setState(lead.state || '');
@@ -216,6 +268,7 @@ export default function FollowUpReminders() {
     }
     try {
       setSubmittingHandover(true);
+      const trimmedName = handoverLeadName.trim();
       await leadAPI.qualifyAndAssignBranch(activeBranchLead._id, {
         branchId: selectedBranchId,
         branchUserId: selectedBranchUserId || null,
@@ -223,7 +276,15 @@ export default function FollowUpReminders() {
         state,
         pinCode,
         handoverRemark,
+        name: trimmedName || undefined,
       });
+      if (trimmedName && trimmedName !== activeBranchLead.name) {
+        try {
+          await leadAPI.updateLead(activeBranchLead._id, { name: trimmedName });
+        } catch {
+          // Handled by qualifyAndAssignBranch
+        }
+      }
       toast.success('Lead successfully assigned to branch!');
       setActiveBranchLead(null);
       fetchReminders();
@@ -359,7 +420,63 @@ export default function FollowUpReminders() {
                   return (
                     <tr key={lead._id} className="hover:bg-slate-50/80 transition">
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900 text-sm">{lead.name || 'Unnamed Lead'}</div>
+                        {editingLeadId === lead._id ? (
+                          <div className="flex items-center gap-1.5 mb-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              placeholder="Enter customer name..."
+                              className="px-2.5 py-1 text-xs font-bold border-2 border-amber-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white text-slate-900 shadow-sm w-36 sm:w-44"
+                              autoFocus
+                              disabled={savingName}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveInlineName(lead._id);
+                                } else if (e.key === 'Escape') {
+                                  handleCancelEditName();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveInlineName(lead._id)}
+                              disabled={savingName}
+                              className="p-1.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition shadow-sm disabled:opacity-50 cursor-pointer"
+                              title="Save Name"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditName}
+                              disabled={savingName}
+                              className="p-1.5 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 group">
+                            <div className="font-bold text-slate-900 text-sm">
+                              {lead.name && lead.name !== lead.phone ? (
+                                lead.name
+                              ) : (
+                                <span className="text-slate-400 italic font-medium">Unnamed Lead</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditName(lead)}
+                              className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition cursor-pointer"
+                              title="Add / Edit Customer Name"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
                           <span>{lead.phone}</span>
                           {lead.city && (
@@ -502,6 +619,22 @@ export default function FollowUpReminders() {
 
               {/* Form to Add New Remark */}
               <form onSubmit={handleSaveRemark} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Customer / Lead Name
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Enter customer name..."
+                      value={remarkLeadName}
+                      onChange={(e) => setRemarkLeadName(e.target.value)}
+                      className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Status Dropdown */}
                   <div>
@@ -625,6 +758,22 @@ export default function FollowUpReminders() {
             </div>
 
             <form onSubmit={handleConfirmHandover} className="p-6 overflow-y-auto space-y-4 flex-1">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Customer / Lead Name
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Verify / enter customer name..."
+                    value={handoverLeadName}
+                    onChange={(e) => setHandoverLeadName(e.target.value)}
+                    className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                  />
+                </div>
+              </div>
+
               {/* Location inputs */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
                 <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">

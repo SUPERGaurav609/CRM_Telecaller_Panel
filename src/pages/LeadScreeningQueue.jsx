@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Phone, MessageCircle, MapPin, CheckCircle, Clock, Search, 
   RefreshCw, Send, AlertCircle, Building2, User, FileText, 
-  ShieldCheck, Lock, ChevronRight, Filter, Navigation
+  ShieldCheck, Lock, ChevronRight, Filter, Navigation, Edit2, Check, X
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { leadAPI } from '../api/lead';
@@ -18,6 +18,7 @@ export default function LeadScreeningQueue() {
 
   // Call Modal State
   const [activeCallLead, setActiveCallLead] = useState(null);
+  const [callLeadName, setCallLeadName] = useState('');
   const [callStatus, setCallStatus] = useState('interested');
   const [callNote, setCallNote] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
@@ -25,6 +26,7 @@ export default function LeadScreeningQueue() {
 
   // Branch Handover Modal State
   const [activeBranchLead, setActiveBranchLead] = useState(null);
+  const [handoverLeadName, setHandoverLeadName] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
@@ -37,6 +39,11 @@ export default function LeadScreeningQueue() {
   const [submittingHandover, setSubmittingHandover] = useState(false);
   const [allBranchesList, setAllBranchesList] = useState([]);
   const [manualBranchSelect, setManualBranchSelect] = useState(false);
+
+  // Inline Name Edit State
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
     fetchQueue();
@@ -66,8 +73,42 @@ export default function LeadScreeningQueue() {
     }
   };
 
+  const handleStartEditName = (lead) => {
+    setEditingLeadId(lead._id);
+    const existingName = lead.name && lead.name !== lead.phone ? lead.name : '';
+    setEditingName(existingName);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingLeadId(null);
+    setEditingName('');
+  };
+
+  const handleSaveInlineName = async (leadId) => {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      toast.error('Please enter a customer name');
+      return;
+    }
+    try {
+      setSavingName(true);
+      await leadAPI.updateLead(leadId, { name: trimmed });
+      toast.success('Customer name updated successfully!');
+      setLeads((prev) =>
+        prev.map((l) => (l._id === leadId ? { ...l, name: trimmed } : l))
+      );
+      setEditingLeadId(null);
+      setEditingName('');
+    } catch (err) {
+      toast.error('Failed to update name: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const handleOpenCallModal = (lead) => {
     setActiveCallLead(lead);
+    setCallLeadName(lead.name && lead.name !== lead.phone ? lead.name : '');
     setCallStatus(lead.status === 'new' ? 'interested' : lead.status);
     setCallNote('');
     setFollowUpDate('');
@@ -78,12 +119,21 @@ export default function LeadScreeningQueue() {
     if (!activeCallLead) return;
     try {
       setSubmittingCall(true);
+      const trimmedName = callLeadName.trim();
       await leadAPI.logCall(activeCallLead._id, {
         callStatus,
         note: callNote,
         followUpDate: followUpDate || null,
+        name: trimmedName || undefined,
       });
-      toast.success('Call action logged successfully!');
+      if (trimmedName && trimmedName !== activeCallLead.name) {
+        try {
+          await leadAPI.updateLead(activeCallLead._id, { name: trimmedName });
+        } catch {
+          // Handled by logCall
+        }
+      }
+      toast.success('Call action & customer name saved successfully!');
       setActiveCallLead(null);
       fetchQueue();
     } catch (err) {
@@ -95,6 +145,7 @@ export default function LeadScreeningQueue() {
 
   const handleOpenBranchModal = async (lead) => {
     setActiveBranchLead(lead);
+    setHandoverLeadName(lead.name && lead.name !== lead.phone ? lead.name : '');
     setPinCode(lead.pinCode || '');
     setCity(lead.city || '');
     setState(lead.state || '');
@@ -155,6 +206,7 @@ export default function LeadScreeningQueue() {
     }
     try {
       setSubmittingHandover(true);
+      const trimmedName = handoverLeadName.trim();
       await leadAPI.qualifyAndAssignBranch(activeBranchLead._id, {
         branchId: selectedBranchId,
         branchUserId: selectedBranchUserId || null,
@@ -162,7 +214,15 @@ export default function LeadScreeningQueue() {
         state,
         pinCode,
         handoverRemark,
+        name: trimmedName || undefined,
       });
+      if (trimmedName && trimmedName !== activeBranchLead.name) {
+        try {
+          await leadAPI.updateLead(activeBranchLead._id, { name: trimmedName });
+        } catch {
+          // Handled by qualifyAndAssignBranch
+        }
+      }
       toast.success('Lead qualified and assigned to Branch!');
       setActiveBranchLead(null);
       fetchQueue();
@@ -253,7 +313,63 @@ export default function LeadScreeningQueue() {
                   return (
                     <tr key={lead._id} className="hover:bg-amber-50/30 transition">
                       <td className="py-3.5 px-4">
-                        <div className="font-extrabold text-slate-900 text-sm">{lead.name || 'Unnamed Lead'}</div>
+                        {editingLeadId === lead._id ? (
+                          <div className="flex items-center gap-1.5 mb-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              placeholder="Enter customer name..."
+                              className="px-2.5 py-1 text-xs font-bold border-2 border-amber-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white text-slate-900 shadow-sm w-36 sm:w-44"
+                              autoFocus
+                              disabled={savingName}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveInlineName(lead._id);
+                                } else if (e.key === 'Escape') {
+                                  handleCancelEditName();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveInlineName(lead._id)}
+                              disabled={savingName}
+                              className="p-1.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition shadow-sm disabled:opacity-50 cursor-pointer"
+                              title="Save Name"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditName}
+                              disabled={savingName}
+                              className="p-1.5 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 group">
+                            <div className="font-extrabold text-slate-900 text-sm">
+                              {lead.name && lead.name !== lead.phone ? (
+                                lead.name
+                              ) : (
+                                <span className="text-slate-400 italic font-medium">Unnamed Lead</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditName(lead)}
+                              className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition cursor-pointer"
+                              title="Add / Edit Customer Name"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 mt-1">
                           <span className="font-bold text-slate-600">{lead.phone}</span>
                           <a
@@ -264,7 +380,7 @@ export default function LeadScreeningQueue() {
                             <Phone className="w-3.5 h-3.5" />
                           </a>
                           <a
-                            href={`https://wa.me/${waPhone}?text=${encodeURIComponent(`Hello ${lead.name || ''},`)}`}
+                            href={`https://wa.me/${waPhone}?text=${encodeURIComponent(`Hello ${lead.name && lead.name !== lead.phone ? lead.name : ''},`)}`}
                             target="_blank"
                             rel="noreferrer"
                             className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
@@ -336,6 +452,20 @@ export default function LeadScreeningQueue() {
 
             <form onSubmit={handleSaveCall} className="mt-4 space-y-4">
               <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Customer / Lead Name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Enter customer name..."
+                    value={callLeadName}
+                    onChange={(e) => setCallLeadName(e.target.value)}
+                    className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Calling Status Tag</label>
                 <select
                   value={callStatus}
@@ -402,6 +532,20 @@ export default function LeadScreeningQueue() {
             </h2>
 
             <form onSubmit={handleConfirmHandover} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Customer / Lead Name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Verify / enter customer name..."
+                    value={handoverLeadName}
+                    onChange={(e) => setHandoverLeadName(e.target.value)}
+                    className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-2xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                  />
+                </div>
+              </div>
+
               <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
                 <div className="grid grid-cols-3 gap-3">
                   <div>

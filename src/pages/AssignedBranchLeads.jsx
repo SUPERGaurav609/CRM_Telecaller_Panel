@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Building2, Search, CheckCircle, Navigation, ShieldCheck, MapPin, 
   RefreshCw, Phone, MessageCircle, FileText, User, AlertCircle, 
-  Clock, Check, Filter, ChevronRight, Eye, X, Calendar, ChevronDown
+  Clock, Check, Filter, ChevronRight, Eye, X, Calendar, ChevronDown, Edit2
 } from 'lucide-react';
 import { leadAPI } from '../api/lead';
 import { branchAPI } from '../api/branch';
@@ -47,6 +47,44 @@ export default function AssignedBranchLeads() {
   const [followUpDate, setFollowUpDate] = useState('');
   const [newStatus, setNewStatus] = useState('');
   const [submittingRemark, setSubmittingRemark] = useState(false);
+
+  // Inline Name Edit State
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
+  const handleStartEditName = (lead) => {
+    setEditingLeadId(lead._id);
+    const existingName = lead.name && lead.name !== lead.phone ? lead.name : '';
+    setEditingName(existingName);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingLeadId(null);
+    setEditingName('');
+  };
+
+  const handleSaveInlineName = async (leadId) => {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      toast.error('Please enter a customer name');
+      return;
+    }
+    try {
+      setSavingName(true);
+      await leadAPI.updateLead(leadId, { name: trimmed });
+      toast.success('Customer name updated successfully!');
+      setLeads((prev) =>
+        prev.map((l) => (l._id === leadId ? { ...l, name: trimmed } : l))
+      );
+      setEditingLeadId(null);
+      setEditingName('');
+    } catch (err) {
+      toast.error('Failed to update name: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   // Full Remarks Viewer Modal State
   const [viewAllRemarksLead, setViewAllRemarksLead] = useState(null);
@@ -626,7 +664,63 @@ export default function AssignedBranchLeads() {
                   return (
                     <tr key={l._id} className="hover:bg-slate-50 transition">
                       <td className="py-3.5 px-4 font-bold text-slate-900">
-                        <div className="font-extrabold text-slate-900">{l.name || 'Unnamed Lead'}</div>
+                        {editingLeadId === l._id ? (
+                          <div className="flex items-center gap-1.5 mb-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              placeholder="Enter customer name..."
+                              className="px-2.5 py-1 text-xs font-bold border-2 border-amber-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white text-slate-900 shadow-sm w-36 sm:w-44"
+                              autoFocus
+                              disabled={savingName}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveInlineName(l._id);
+                                } else if (e.key === 'Escape') {
+                                  handleCancelEditName();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveInlineName(l._id)}
+                              disabled={savingName}
+                              className="p-1.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition shadow-sm disabled:opacity-50 cursor-pointer"
+                              title="Save Name"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditName}
+                              disabled={savingName}
+                              className="p-1.5 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 group">
+                            <div className="font-extrabold text-slate-900 text-sm">
+                              {l.name && l.name !== l.phone ? (
+                                l.name
+                              ) : (
+                                <span className="text-slate-400 italic font-medium">Unnamed Lead</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditName(l)}
+                              className="p-1 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition cursor-pointer"
+                              title="Add / Edit Customer Name"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 mt-1">
                           <span className="text-slate-500 font-semibold">{l.phone}</span>
                           {l.phone && (
