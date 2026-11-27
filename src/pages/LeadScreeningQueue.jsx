@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Phone, MessageCircle, MapPin, CheckCircle, Clock, Search, 
   RefreshCw, Send, AlertCircle, Building2, User, FileText, 
-  ShieldCheck, Lock, ChevronRight, Filter, Navigation, Edit2, Check, X
+  ShieldCheck, Lock, ChevronRight, Filter, Navigation, Edit2, Check, X,
+  Calendar, ChevronLeft
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { leadAPI } from '../api/lead';
@@ -15,6 +16,14 @@ export default function LeadScreeningQueue() {
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [totalLeads, setTotalLeads] = useState(0);
+
+  // Pagination & Date Filter States
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
+  const [totalPages, setTotalPages] = useState(1);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [datePreset, setDatePreset] = useState('all');
 
   // Call Modal State
   const [activeCallLead, setActiveCallLead] = useState(null);
@@ -46,9 +55,57 @@ export default function LeadScreeningQueue() {
   const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
-    fetchQueue();
     fetchAllBranches();
-  }, [search, sourceFilter]);
+  }, []);
+
+  useEffect(() => {
+    fetchQueue();
+  }, [page, limit, search, sourceFilter, startDate, endDate]);
+
+  const handleDatePreset = (preset) => {
+    setDatePreset(preset);
+    setPage(1);
+    const now = new Date();
+    const formatDate = (d) => {
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    if (preset === 'today') {
+      const t = formatDate(now);
+      setStartDate(t);
+      setEndDate(t);
+    } else if (preset === 'yesterday') {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      const yStr = formatDate(y);
+      setStartDate(yStr);
+      setEndDate(yStr);
+    } else if (preset === 'thisWeek') {
+      const d = new Date(now);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      const monday = new Date(d.setDate(diff));
+      setStartDate(formatDate(monday));
+      setEndDate(formatDate(now));
+    } else if (preset === 'thisMonth') {
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+      setStartDate(formatDate(firstDay));
+      setEndDate(formatDate(now));
+    } else if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+    }
+  };
+
+  const handleCustomDateChange = (startVal, endVal) => {
+    setDatePreset('custom');
+    setStartDate(startVal);
+    setEndDate(endVal);
+    setPage(1);
+  };
 
   const fetchAllBranches = async () => {
     try {
@@ -63,9 +120,20 @@ export default function LeadScreeningQueue() {
   const fetchQueue = async () => {
     try {
       setLoading(true);
-      const res = await leadAPI.getScreeningQueue({ search, source: sourceFilter });
+      const params = {
+        page,
+        limit,
+        search: search.trim() || undefined,
+        source: sourceFilter || undefined,
+      };
+      if (startDate) params.startDate = startDate;
+      if (endDate) params.endDate = endDate;
+
+      const res = await leadAPI.getScreeningQueue(params);
       setLeads(res.data?.leads || []);
-      setTotalLeads(res.total || 0);
+      const total = res.total || 0;
+      setTotalLeads(total);
+      setTotalPages(res.totalPages || Math.ceil(total / limit) || 1);
     } catch (err) {
       toast.error('Failed to load lead screening queue: ' + (err.response?.data?.message || err.message));
     } finally {
@@ -255,29 +323,95 @@ export default function LeadScreeningQueue() {
         </button>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by name, phone, email, city..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-11 pr-4 py-2.5 border border-slate-200 rounded-2xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
-          />
+      {/* Filter & Date Selection Bar */}
+      <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search by name, phone, email, city..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="w-full pl-11 pr-4 py-2.5 border border-slate-200 rounded-2xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+          <select
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-4 py-2.5 border border-slate-200 rounded-2xl text-xs bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-bold text-slate-700"
+          >
+            <option value="">All Lead Sources</option>
+            <option value="WhatsApp">WhatsApp Inquiry</option>
+            <option value="Website">Website Form</option>
+            <option value="Direct">Direct Call</option>
+            <option value="IndiaMART">IndiaMART</option>
+          </select>
         </div>
-        <select
-          value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          className="px-4 py-2.5 border border-slate-200 rounded-2xl text-xs bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-bold text-slate-700"
-        >
-          <option value="">All Lead Sources</option>
-          <option value="WhatsApp">WhatsApp Inquiry</option>
-          <option value="Website">Website Form</option>
-          <option value="Direct">Direct Call</option>
-          <option value="IndiaMART">IndiaMART</option>
-        </select>
+
+        {/* Date Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-extrabold text-slate-500 flex items-center gap-1 mr-1">
+              <Calendar className="w-3.5 h-3.5 text-amber-500" />
+              Date:
+            </span>
+            {[
+              { label: 'All Time', val: 'all' },
+              { label: 'Today', val: 'today' },
+              { label: 'Yesterday', val: 'yesterday' },
+              { label: 'This Week', val: 'thisWeek' },
+              { label: 'This Month', val: 'thisMonth' },
+            ].map((preset) => (
+              <button
+                key={preset.val}
+                type="button"
+                onClick={() => handleDatePreset(preset.val)}
+                className={`px-3 py-1.5 rounded-xl font-bold transition text-xs cursor-pointer ${
+                  datePreset === preset.val
+                    ? 'bg-amber-500 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            <span className="text-slate-400 font-medium">Custom Range:</span>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => handleCustomDateChange(e.target.value, endDate)}
+              className="px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs text-slate-700 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              title="From Date"
+            />
+            <span className="text-slate-400 font-bold">to</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => handleCustomDateChange(startDate, e.target.value)}
+              className="px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs text-slate-700 font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              title="To Date"
+            />
+            {(startDate || endDate || datePreset !== 'all') && (
+              <button
+                type="button"
+                onClick={() => handleDatePreset('all')}
+                className="px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 rounded-lg transition"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Leads Queue Table */}
@@ -437,6 +571,83 @@ export default function LeadScreeningQueue() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* Pagination Controls */}
+        {!loading && totalLeads > 0 && (
+          <div className="p-4 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 text-xs text-slate-600 font-medium">
+              <span>
+                Showing <strong className="font-extrabold text-slate-900">{leads.length > 0 ? (page - 1) * limit + 1 : 0}</strong> to{' '}
+                <strong className="font-extrabold text-slate-900">{Math.min(page * limit, totalLeads)}</strong> of{' '}
+                <strong className="font-extrabold text-slate-900">{totalLeads}</strong> leads
+              </span>
+              <span className="text-slate-300">|</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500">Show:</span>
+                <select
+                  value={limit}
+                  onChange={(e) => {
+                    setLimit(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-none cursor-pointer"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
+                disabled={page <= 1}
+                className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 shadow-sm cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                Prev
+              </button>
+
+              <div className="flex items-center gap-1">
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
+                  .map((p, idx, arr) => {
+                    const prevVal = arr[idx - 1];
+                    const showEllipsis = prevVal && p - prevVal > 1;
+                    return (
+                      <React.Fragment key={p}>
+                        {showEllipsis && <span className="px-1 text-slate-400 text-xs">...</span>}
+                        <button
+                          type="button"
+                          onClick={() => setPage(p)}
+                          className={`min-w-8 h-8 rounded-xl text-xs font-bold transition flex items-center justify-center cursor-pointer ${
+                            page === p
+                              ? 'bg-amber-500 text-white shadow-sm'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPage((prev) => Math.min(prev + 1, totalPages))}
+                disabled={page >= totalPages}
+                className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 shadow-sm cursor-pointer"
+              >
+                Next
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>
