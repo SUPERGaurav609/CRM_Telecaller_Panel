@@ -12,6 +12,7 @@ import AssignedBranchLeads from './pages/AssignedBranchLeads';
 import DailyCallsTracking from './pages/DailyCallsTracking';
 import BranchDistribution from './pages/BranchDistribution';
 import PerformanceAnalytics from './pages/PerformanceAnalytics';
+import DailyQualifiedReport from './pages/DailyQualifiedReport';
 import TelecallerProfile from './pages/TelecallerProfile';
 import Notifications from './pages/Notifications';
 import AddLead from './pages/AddLead';
@@ -51,6 +52,7 @@ export default function App() {
             <Route path="my-calls" element={<DailyCallsTracking />} />
             <Route path="branch-distribution" element={<BranchDistribution />} />
             <Route path="performance-analytics" element={<PerformanceAnalytics />} />
+            <Route path="daily-qualified" element={<DailyQualifiedReport />} />
             <Route path="profile" element={<TelecallerProfile />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="add-lead" element={<AddLead />} />

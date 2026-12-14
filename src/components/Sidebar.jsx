@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Filter, PhoneCall, Building2, Activity, 
-  Clock, User, CheckCircle2, LogOut, Phone, Bell, UserPlus
+  Clock, User, CheckCircle2, LogOut, Phone, Bell, UserPlus, Award
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import axiosInstance from '../api/axiosInstance';
@@ -34,6 +34,7 @@ export default function Sidebar() {
     { path: '/my-calls', label: 'Daily Calls Tracking', icon: PhoneCall },
     { path: '/branch-distribution', label: 'Branch & Map Engine', icon: Building2 },
     { path: '/performance-analytics', label: 'Tracking & Analytics', icon: Activity },
+    { path: '/daily-qualified', label: 'Daily Qualified Report', icon: Award },
     { path: '/notifications', label: 'Notifications', icon: Bell, notifCount: unreadCount },
     { path: '/profile', label: 'My Profile', icon: User },
   ];
